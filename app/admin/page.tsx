@@ -532,7 +532,7 @@ function Resultados({ d, act }: { d: AdminData; act: Act }) {
 
       <div className="grid gap-3 sm:grid-cols-3">
         {PRIZES.map((p, i) => {
-          const w = r.winners[i];
+          const w = r.winners.find((x) => x.place === i + 1);
           return (
             <div key={p.place} className={`card overflow-hidden ${i === 0 ? "ring-2 ring-gold" : ""}`}>
               {w ? (
@@ -553,6 +553,7 @@ function Resultados({ d, act }: { d: AdminData; act: Act }) {
                     <div className="text-sm text-muted">
                       {w.folio} · <b className="text-gold">{w.total}</b> / {MAX_TOTAL} pts {!w.complete && "(incompleto)"}
                     </div>
+                    {w.manual && <span className="chip mt-2 bg-gold/20 text-gold">✋ Fijado por el jurado</span>}
                   </>
                 )}
               </div>
@@ -560,6 +561,8 @@ function Resultados({ d, act }: { d: AdminData; act: Act }) {
           );
         })}
       </div>
+
+      <PodiumEditor key={r.podium.join("-")} d={d} act={act} />
 
       <div className="card overflow-x-auto p-4">
         <div className="mb-3 flex items-center justify-between">
@@ -665,6 +668,73 @@ function Resultados({ d, act }: { d: AdminData; act: Act }) {
         <p className="mt-2 text-xs text-muted">Toca una fila para ver el desglose por juez y criterio.</p>
       </div>
       <Lightbox src={view} onClose={() => setView(null)} />
+    </div>
+  );
+}
+
+function PodiumEditor({ d, act }: { d: AdminData; act: Act }) {
+  const r = d.results;
+  const [sel, setSel] = useState<(number | null)[]>(r.podium);
+  const [busy, setBusy] = useState(false);
+  const options = useMemo(() => [...r.ranking].sort((a, b) => a.id - b.id), [r.ranking]);
+  const changed = sel.some((v, i) => v !== r.podium[i]);
+
+  const save = async (value: (number | null)[]) => {
+    setBusy(true);
+    try {
+      await act({ action: "podium", value });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card space-y-4 p-5">
+      <div>
+        <h3 className="font-bold">✋ Decisión del jurado</h3>
+        <p className="text-sm text-muted">
+          Si el jurado decide otro orden, fija aquí la foto de cada lugar. Lo que quede en &quot;Automático&quot; se llena por
+          puntaje. Una persona solo puede recibir un premio.
+        </p>
+      </div>
+      <div className="grid gap-3 sm:grid-cols-3">
+        {PRIZES.map((p, i) => (
+          <label key={p.place} className="block text-sm">
+            <span className="mb-1 block font-semibold">
+              {p.label} · {money(p.amount)}
+            </span>
+            <select
+              className="input w-full"
+              value={sel[i] ?? ""}
+              onChange={(e) => {
+                const v = e.target.value ? Number(e.target.value) : null;
+                setSel((cur) => cur.map((x, k) => (k === i ? v : x)));
+              }}
+            >
+              <option value="">Automático (por puntaje)</option>
+              {options.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.folio} · {x.participantName} · {x.total} pts
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-gold px-4 py-2 text-sm" disabled={!changed || busy} onClick={() => save(sel)}>
+          Guardar podio
+        </button>
+        {r.manualPodium && (
+          <button
+            className="btn btn-ghost px-4 py-2 text-sm"
+            disabled={busy}
+            onClick={() => confirm("¿Volver al podio automático por puntaje?") && save(PRIZES.map(() => null))}
+          >
+            Volver a automático
+          </button>
+        )}
+      </div>
     </div>
   );
 }

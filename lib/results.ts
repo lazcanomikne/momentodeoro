@@ -1,5 +1,5 @@
 import { CRITERIA, JUDGES, PRIZES, folio } from "./config";
-import { q } from "./db";
+import { getSetting, q } from "./db";
 
 export type JudgeScore = { judge: string; c: number[]; total: number };
 
@@ -21,6 +21,7 @@ export type PhotoResult = {
   place: number | null; // lugar premiado 1..3
   prize: number | null;
   excludedReason: string | null; // p. ej. autor ya premiado
+  manual: boolean; // lugar fijado a mano por el jurado
 };
 
 export type TieGroup = {
@@ -38,7 +39,19 @@ export type Results = {
   finalists: number;
   pendingScores: number; // calificaciones faltantes
   complete: boolean;
+  podium: (number | null)[]; // lugares fijados a mano (id de foto o null = automático)
+  manualPodium: boolean;
 };
+
+/** Lee el podio fijado a mano: [id 1º, id 2º, id 3º], null = automático. */
+export async function getPodium(): Promise<(number | null)[]> {
+  let v: unknown = null;
+  try {
+    v = JSON.parse((await getSetting("podium")) || "null");
+  } catch {}
+  const arr = Array.isArray(v) ? v : [];
+  return PRIZES.map((_, i) => (Number.isInteger(arr[i]) && arr[i] > 0 ? (arr[i] as number) : null));
+}
 
 type Row = {
   id: number;
@@ -90,6 +103,7 @@ export async function computeResults(): Promise<Results> {
       place: null,
       prize: null,
       excludedReason: null,
+      manual: false,
     };
   });
 
@@ -104,19 +118,31 @@ export async function computeResults(): Promise<Results> {
   });
 
   // Premios: una persona no puede recibir más de un premio.
-  const awarded = new Set<number>();
+  // Primero los lugares que el jurado fijó a mano; los demás se llenan por puntaje.
+  const podium = await getPodium();
+  const byId = new Map(list.map((p) => [p.id, p]));
+  const slots: (PhotoResult | null)[] = podium.map((id) => (id != null ? byId.get(id) ?? null : null));
+  const awarded = new Set<number>(slots.flatMap((w) => (w ? [w.participantId] : [])));
   const eligible: PhotoResult[] = [];
+  const seen = new Set<number>();
   for (const p of list) {
-    if (p.total <= 0) continue;
-    if (awarded.has(p.participantId)) continue;
-    awarded.add(p.participantId);
+    if (p.total <= 0 || seen.has(p.participantId)) continue;
+    seen.add(p.participantId);
     eligible.push(p);
   }
-  const winners = eligible.slice(0, PRIZES.length);
-  winners.forEach((w, i) => {
-    w.place = i + 1;
-    w.prize = PRIZES[i].amount;
+  const auto = eligible.filter((p) => !awarded.has(p.participantId));
+  let k = 0;
+  const winners: PhotoResult[] = [];
+  slots.forEach((w, i) => {
+    const manual = w != null;
+    const pick = w ?? auto[k++];
+    if (!pick) return;
+    pick.place = i + 1;
+    pick.prize = PRIZES[i].amount;
+    pick.manual = manual;
+    winners.push(pick);
   });
+  const manualPodium = slots.some((w) => w != null);
   const winnerAuthors = new Set(winners.map((w) => w.participantId));
   for (const p of list) {
     if (p.place == null && winnerAuthors.has(p.participantId))
@@ -126,7 +152,7 @@ export async function computeResults(): Promise<Results> {
   // Empates que afectan algún lugar premiado (entre fotos elegibles de autores distintos).
   const ties: TieGroup[] = [];
   let i = 0;
-  while (i < eligible.length) {
+  while (!slots.every((w) => w != null) && i < eligible.length) {
     let j = i;
     while (j + 1 < eligible.length && eligible[j + 1].total === eligible[i].total) j++;
     if (j > i && i < PRIZES.length) {
@@ -152,5 +178,7 @@ export async function computeResults(): Promise<Results> {
     finalists: list.length,
     pendingScores,
     complete: list.length > 0 && pendingScores === 0,
+    podium: slots.map((w) => w?.id ?? null),
+    manualPodium,
   };
 }

@@ -1,4 +1,5 @@
 import { hashPin, isAdmin } from "@/lib/auth";
+import { PRIZES } from "@/lib/config";
 import { q, setSetting } from "@/lib/db";
 import { fail, guard, ok } from "@/lib/http";
 import { removeImage } from "@/lib/storage";
@@ -60,6 +61,28 @@ export async function POST(req: Request) {
         const d = new Date(String(b.value));
         if (Number.isNaN(d.getTime())) return fail("Fecha inválida.");
         await setSetting("deadline", d.toISOString());
+        return ok();
+      }
+
+      case "podium": {
+        const raw: unknown[] = Array.isArray(b.value) ? b.value : [];
+        const ids = PRIZES.map((_, i) => {
+          const v = Number(raw[i]);
+          return Number.isInteger(v) && v > 0 ? v : null;
+        });
+        const chosen = ids.filter((v): v is number => v != null);
+        if (new Set(chosen).size !== chosen.length) return fail("Una foto no puede ocupar dos lugares.");
+        if (chosen.length) {
+          const rows = await q<{ id: number; participant_id: number; finalist: boolean }>(
+            "select id, participant_id, finalist from photos where id = any($1::int[])",
+            [chosen],
+          );
+          if (rows.length !== chosen.length) return fail("Alguna foto ya no existe.");
+          if (rows.some((r) => !r.finalist)) return fail("Solo se pueden premiar fotos finalistas.");
+          if (new Set(rows.map((r) => r.participant_id)).size !== rows.length)
+            return fail("Una persona solo puede recibir un premio.");
+        }
+        await setSetting("podium", JSON.stringify(ids));
         return ok();
       }
 

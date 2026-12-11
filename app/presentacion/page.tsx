@@ -86,8 +86,9 @@ export default function PresentacionPage() {
   const finalists = r.ranking;
   const winner = (place: number) => r.winners.find((w) => w.place === place);
   const step = STEPS[i];
+  const pts = !r.manualPodium; // con podio fijado por el jurado no se muestran puntos
   const warnings = [
-    r.pendingScores > 0 && `Faltan ${r.pendingScores} calificaciones`,
+    r.pendingScores > 0 && !r.podium.every((x) => x != null) && `Faltan ${r.pendingScores} calificaciones`,
     r.ties.some((t) => !t.resolved) && "Hay empates sin resolver",
   ].filter(Boolean);
 
@@ -132,9 +133,9 @@ export default function PresentacionPage() {
 
         {step.k === "tease" && <Tease place={step.place} />}
 
-        {step.k === "reveal" && <Reveal w={winner(step.place)} place={step.place} />}
+        {step.k === "reveal" && <Reveal w={winner(step.place)} place={step.place} pts={pts} />}
 
-        {step.k === "podium" && <Podium winners={r.winners} />}
+        {step.k === "podium" && <Podium winners={r.winners} pts={pts} />}
 
         {step.k === "thanks" && (
           <div className="rise text-center">
@@ -225,7 +226,7 @@ function Tease({ place }: { place: number }) {
   );
 }
 
-function Reveal({ w, place }: { w?: Winner; place: number }) {
+function Reveal({ w, place, pts }: { w?: Winner; place: number; pts: boolean }) {
   const prize = PRIZES[place - 1];
   if (!w) return <div className="text-3xl text-muted">Sin ganador para el {place}º lugar todavía.</div>;
   return (
@@ -246,10 +247,12 @@ function Reveal({ w, place }: { w?: Winner; place: number }) {
           {w.tipo === "empleado" ? "Colaborador Inovatech" : "Invitado"} · Folio {w.folio}
         </div>
         <div className="rise mt-8 flex items-baseline justify-center gap-6 lg:justify-start" style={{ animationDelay: ".8s" }}>
-          <div>
-            <div className="font-western text-6xl gold-text">{w.total}</div>
-            <div className="text-sm uppercase tracking-widest text-muted">de {MAX_TOTAL} pts</div>
-          </div>
+          {pts && (
+            <div>
+              <div className="font-western text-6xl gold-text">{w.total}</div>
+              <div className="text-sm uppercase tracking-widest text-muted">de {MAX_TOTAL} pts</div>
+            </div>
+          )}
           <div>
             <div className="font-western text-6xl text-gold">{money(prize.amount)}</div>
             <div className="text-sm uppercase tracking-widest text-muted">premio</div>
@@ -260,7 +263,7 @@ function Reveal({ w, place }: { w?: Winner; place: number }) {
   );
 }
 
-function Podium({ winners }: { winners: Winner[] }) {
+function Podium({ winners, pts }: { winners: Winner[]; pts: boolean }) {
   const order = [2, 1, 3];
   const heights: Record<number, string> = { 1: "h-[13vh]", 2: "h-[9vh]", 3: "h-[6vh]" };
   return (
@@ -277,7 +280,8 @@ function Podium({ winners }: { winners: Winner[] }) {
                   <img src={w.url} alt={w.folio} className={`w-full rounded-2xl object-cover ring-2 ${place === 1 ? "h-[36vh] ring-gold" : "h-[26vh] ring-white/30"}`} />
                   <div className="mt-3 text-center text-xl font-bold">{w.participantName}</div>
                   <div className="text-sm text-muted">
-                    {w.total} pts · {money(PRIZES[place - 1].amount)}
+                    {pts && `${w.total} pts · `}
+                    {money(PRIZES[place - 1].amount)}
                   </div>
                 </>
               )}
